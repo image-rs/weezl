@@ -972,11 +972,11 @@ impl<C: CodeBuffer, CgC: CodegenConstants> Stateful for DecodeState<C, CgC> {
                     // When the table is full, we have a max code above the size switch.
                     self.table.len >= MAX_ENTRIES - usize::from(self.is_tiff)
                         || self.code_buffer.max_code() - Code::from(self.is_tiff) >= self.next_code,
-                    "Table: {}, code_size: {}, next_code: {}, table_condition: {}",
+                    "Table full: {}, code_size: {}, max_code - is_tiff: {}, next_code: {}",
                     self.table.is_full(),
                     self.code_buffer.code_size(),
-                    self.next_code,
                     self.code_buffer.max_code() - Code::from(self.is_tiff),
+                    self.next_code,
                 );
 
                 let mut burst_size = 0;
@@ -1272,7 +1272,7 @@ impl<C: CodeBuffer, CgC: CodegenConstants> DecodeState<C, CgC> {
 impl CodeBuffer for MsbBuffer {
     fn new(min_size: u8) -> Self {
         MsbBuffer {
-            code_size: min_size + 1,
+            code_size: (min_size + 1).min(MAX_CODESIZE),
             code_mask: (1u16 << (min_size + 1)) - 1,
             bit_buffer: 0,
             bits: 0,
@@ -1375,7 +1375,7 @@ impl CodeBuffer for MsbBuffer {
 impl CodeBuffer for LsbBuffer {
     fn new(min_size: u8) -> Self {
         LsbBuffer {
-            code_size: min_size + 1,
+            code_size: (min_size + 1).min(MAX_CODESIZE),
             code_mask: (1u16 << (min_size + 1)) - 1,
             bit_buffer: 0,
             bits: 0,
