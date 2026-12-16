@@ -737,7 +737,7 @@ impl<C: CodeBuffer, CgC: CodegenConstants> DecodeState<C, CgC> {
     /// Bump the code size after the first coded symbol is read, ensure the `next_code` can be coded
     /// in all cases.
     fn bump_post_initial_code_size(&mut self) {
-        if self.next_code > self.code_buffer.max_code()
+        if self.next_code > self.code_buffer.max_code() - Code::from(self.is_tiff)
             && self.code_buffer.code_size() < MAX_CODESIZE
         {
             self.code_buffer.bump_code_size();
@@ -762,11 +762,7 @@ impl<C: CodeBuffer, CgC: CodegenConstants> Stateful for DecodeState<C, CgC> {
         self.last = None;
         self.restart();
         self.code_buffer = CodeBuffer::new(self.min_size);
-        if self.next_code > self.code_buffer.max_code()
-            && self.code_buffer.code_size() < MAX_CODESIZE
-        {
-            self.code_buffer.bump_code_size();
-        }
+        self.bump_initial_code_size();
     }
 
     fn advance(&mut self, mut inp: &[u8], mut out: &mut [u8]) -> BufferResult {
@@ -1856,5 +1852,61 @@ mod tests {
         table.reconstruct(last - 1, &mut out[..16]);
         assert_eq!(out[..8], [1, 0, 1, 2, 3, 4, 5, 6]);
         assert_eq!(out[8..16], [7, 8, 9, 10, 11, 12, 13, 14]);
+    }
+
+    #[test]
+    fn tiff_zero_bit_size_switch_does_not_assert() {
+        let mut out = [0u8; 64];
+
+        for order in [BitOrder::Msb, BitOrder::Lsb] {
+            let mut dec = Decoder::with_tiff_size_switch(order, 0);
+            let _ = dec.decode_bytes(&[0x00], &mut out);
+
+            let mut dec = Decoder::with_tiff_size_switch(order, 0);
+            let _ = dec.decode_bytes(
+                &[0x00, 0x40, 0x10, 0x20, 0x55, 0xff, 0x00, 0x13],
+                &mut out,
+            );
+        }
+    }
+
+    #[test]
+    fn tiff_zero_bit_reset_preserves_size_switch_invariant() {
+        let mut out = [0u8; 64];
+        let inputs: &[&[u8]] = &[
+            &[0x00],
+            &[0x00, 0x00, 0x00, 0x00],
+            &[0x00, 0x40, 0x10, 0x20, 0x55, 0xff, 0x00, 0x13],
+            &[0xff, 0x00, 0xaa, 0x55],
+        ];
+
+        for order in [BitOrder::Msb, BitOrder::Lsb] {
+            for min_size in [0u8, 1, 2] {
+                let mut dec = Decoder::with_tiff_size_switch(order, min_size);
+                for inp in inputs {
+                    let _ = dec.decode_bytes(inp, &mut out);
+                    dec.reset();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tiff_low_bit_sizes_decode_without_panicking() {
+        let mut out = [0u8; 128];
+        let patterns: &[&[u8]] = &[
+            &[0x00, 0x00],
+            &[0x01, 0x02, 0x03, 0x04],
+            &[0x80, 0x40, 0x20, 0x10, 0x08],
+        ];
+
+        for order in [BitOrder::Msb, BitOrder::Lsb] {
+            for min_size in 0..=4 {
+                for pat in patterns {
+                    let mut dec = Decoder::with_tiff_size_switch(order, min_size);
+                    let _ = dec.decode_bytes(pat, &mut out);
+                }
+            }
+        }
     }
 }
