@@ -106,5 +106,9 @@ required-features = ["alloc"]
 name = "regression_gif"
 required-features = ["alloc"]
 
+[[test]]
+name = "regression_12bit"
+required-features = ["alloc"]
+
 [package.metadata.docs.rs]
 all-features = true
